@@ -53,7 +53,8 @@ public class ClimateService extends Service {
     private static final long WRITE_SETTLE_MS = 3_000L;
 
     private final ClimateCore core = new ClimateCore();
-    /** 甲：主线程——GPS 回调/判定 tick 都在这，绝不碰属性读取 */
+    /** 甲：主线程——GPS 回调/判定 tick 都在这。属性读取全在乙线程；
+     *  切循环时的那一次写入留在主线程（最密 30 秒一次、几毫秒，可忽略） */
     private final Handler handler = new Handler(Looper.getMainLooper());
     /** 乙：后台线程——只负责读车机属性，写进下面的缓存字段 */
     private HandlerThread propThread;
@@ -214,7 +215,8 @@ public class ClimateService extends Service {
 
     /**
      * 乙线程：读车机属性并缓存。所有 Binder 读取都在这里发生，
-     * 主线程（甲）永远不与车机通信，不会被卡顿拖累。
+     * 主线程（甲）不参与读取，不会被车机通信卡顿拖累。
+     * 读完立刻通知甲判定一次（让行状态变化第一时间生效）。
      */
     private void pollProps() {
         // 定位权限可能在服务启动后才授予（面板先起服务再弹授权框），
@@ -242,13 +244,25 @@ public class ClimateService extends Service {
             lastGear = gear;
         }
         if (recirc != null) cachedRecirc = recirc;
+
+        // 状态刷新后立即让甲判一次：乙发现 AUTO/除霜/档位变化时，第一时间叫停
+        handler.post(this::evaluate);
     }
 
     /**
      * 主线程：用缓存的车机状态 + 最新 GPS 速度做一次判定。
-     * 由三处触发：GPS 回调（事件驱动）、100ms 心跳（兜底）、属性缓存更新后。
+     * 由三处触发：GPS 回调（事件驱动）、100ms 心跳（兜底）、属性轮询完成后。
+     *
+     * 车机状态尚未读到（auto/defrost/gear 任一为 null）时直接跳过：
+     * 行驶中服务被重新拉起时，getLastKnownLocation 会立刻给出有效速度，
+     * 若此时按"默认 AUTO 关、档位未知"判定，可能在 AUTO/除霜模式下误切循环。
      */
     private void evaluate() {
+        // 属性就绪闸门：首轮读取落地前不判定
+        if (cachedAuto == null || cachedDefrost == null || cachedGear == null) {
+            return;
+        }
+
         long now = SystemClock.elapsedRealtime();
 
         Integer auto = cachedAuto;
