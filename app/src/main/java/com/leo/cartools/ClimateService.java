@@ -14,6 +14,7 @@ import android.location.LocationManager;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -52,7 +53,17 @@ public class ClimateService extends Service {
     private static final long WRITE_SETTLE_MS = 3_000L;
 
     private final ClimateCore core = new ClimateCore();
+    /** 甲：主线程——GPS 回调/判定 tick 都在这，绝不碰属性读取 */
     private final Handler handler = new Handler(Looper.getMainLooper());
+    /** 乙：后台线程——只负责读车机属性，写进下面的缓存字段 */
+    private HandlerThread propThread;
+    private Handler propHandler;
+
+    /* 乙线程读到的车机状态缓存（volatile 共享），null=尚未读到 */
+    private volatile Integer cachedAuto = null;
+    private volatile Integer cachedDefrost = null;
+    private volatile Integer cachedGear = null;
+    private volatile Integer cachedRecirc = null;
 
     private LocationManager lm;
     private LocationListener locationListener;
@@ -60,10 +71,9 @@ public class ClimateService extends Service {
     private float speedKmh = 0f;
     private boolean gpsValid = false;
     private long lastLocationAt = 0L;
-    private boolean hasPermission = false;
+    private volatile boolean hasPermission = false;
 
     private long lastWriteAt = 0L;
-    private boolean lastWriteSwitched = false;
 
     /** 供界面读取 */
     private volatile String lastReason = "";
@@ -80,11 +90,21 @@ public class ClimateService extends Service {
 
     private final LocalBinder binder = new LocalBinder();
 
+    /** 甲的心跳：100ms 判定一次（纯内存运算）。兜底 GPS 丢点、确认窗到期、GPS 断连超时 */
     private final Runnable tick = new Runnable() {
         @Override
         public void run() {
-            step();
-            handler.postDelayed(this, 500L);
+            evaluate();
+            handler.postDelayed(this, 100L);
+        }
+    };
+
+    /** 乙的循环：500ms 读一次车机属性 */
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            pollProps();
+            if (propHandler != null) propHandler.postDelayed(this, 500L);
         }
     };
 
@@ -100,8 +120,17 @@ public class ClimateService extends Service {
         core.setConfirmMs(prefs().getLong(PREF_CONFIRM, ClimateCore.DEFAULT_CONFIRM_MS));
 
         startForeground(2, buildNotification());
+
+        // 乙：独立线程读属性，主线程不参与车机通信
+        propThread = new HandlerThread("climate-props");
+        propThread.start();
+        propHandler = new Handler(propThread.getLooper());
+        propHandler.post(poll);
+
+        // 甲：主线程先立刻判一次（用已有速度/缓存），随后 100ms 心跳
         startLocation();
-        handler.post(tick);
+        evaluate();
+        handler.postDelayed(tick, 100L);
     }
 
     @Override
@@ -117,6 +146,8 @@ public class ClimateService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(tick);
+        if (propHandler != null) propHandler.removeCallbacks(poll);
+        if (propThread != null) propThread.quitSafely();
         stopLocation();
         super.onDestroy();
     }
@@ -140,6 +171,8 @@ public class ClimateService extends Service {
                 lastLocationAt = SystemClock.elapsedRealtime();
                 gpsValid = true;
                 speedKmh = loc.hasSpeed() ? loc.getSpeed() * 3.6f : 0f;
+                // 事件驱动：速度一到立刻判定，不等心跳
+                evaluate();
             }
 
             @Override
@@ -179,28 +212,53 @@ public class ClimateService extends Service {
 
     // ---------- 主循环 ----------
 
-    private void step() {
+    /**
+     * 乙线程：读车机属性并缓存。所有 Binder 读取都在这里发生，
+     * 主线程（甲）永远不与车机通信，不会被卡顿拖累。
+     */
+    private void pollProps() {
         // 定位权限可能在服务启动后才授予（面板先起服务再弹授权框），
-        // 每秒复查一次，授予后自动启动 GPS，无需重启服务
+        // 授予后自动启动 GPS，无需重启服务
         if (!hasPermission && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED) {
-            startLocation();
+            handler.post(this::startLocation);
         }
-
-        long now = SystemClock.elapsedRealtime();
 
         Integer auto = CarProp.readInt(PROP_AUTO, AREA_CLIMATE);
         Integer defrost = CarProp.readInt(PROP_DEFROST, AREA_DEFROST);
         Integer gear = CarProp.readInt(PROP_GEAR, AREA_GLOBAL);
         Integer recirc = CarProp.readInt(PROP_RECIRC, AREA_CLIMATE);
 
-        lastAuto = auto != null && auto == 2;
-        lastDefrost = defrost != null && defrost == 2;
-        lastGear = gear == null ? -1 : gear;
+        if (auto != null) {
+            cachedAuto = auto;
+            lastAuto = auto == 2;
+        }
+        if (defrost != null) {
+            cachedDefrost = defrost;
+            lastDefrost = defrost == 2;
+        }
+        if (gear != null) {
+            cachedGear = gear;
+            lastGear = gear;
+        }
+        if (recirc != null) cachedRecirc = recirc;
+    }
 
-        core.setAutoOn(lastAuto);
-        core.setDefrostOn(lastDefrost);
-        core.setGear(lastGear);
+    /**
+     * 主线程：用缓存的车机状态 + 最新 GPS 速度做一次判定。
+     * 由三处触发：GPS 回调（事件驱动）、100ms 心跳（兜底）、属性缓存更新后。
+     */
+    private void evaluate() {
+        long now = SystemClock.elapsedRealtime();
+
+        Integer auto = cachedAuto;
+        Integer defrost = cachedDefrost;
+        Integer gear = cachedGear;
+        Integer recirc = cachedRecirc;
+
+        core.setAutoOn(auto != null && auto == 2);
+        core.setDefrostOn(defrost != null && defrost == 2);
+        core.setGear(gear == null ? -1 : gear);
 
         // 同步车机实际循环状态（用户手动改过时保持一致），写入后 3 秒内跳过。
         // 车机约定与 AAOS 直觉相反：0=内循环 1=外循环（实车目视确认）
@@ -221,7 +279,6 @@ public class ClimateService extends Service {
             if (ok) {
                 lastWriteAt = now;
                 lastSwitchAt = now;
-                lastWriteSwitched = true;
             }
         }
     }
