@@ -26,7 +26,7 @@ import android.util.Log;
  * 停车/堵车 → 内循环（防尾气）；跑起来 → 外循环（空气清新）。
  * 只改 HVAC_RECIRC_ON 一个字段，不碰温度、风量、AC、AUTO。
  *
- * 让行（暂停自动、不改变当前模式）：总开关关闭、AUTO 开、除霜开、P/R/N 档、GPS 失效。
+ * 让行（暂停自动、不改变当前模式）：总开关关闭、AUTO 开、除霜开、P/R 档（N 允许）、GPS 失效。
  */
 public class ClimateService extends Service {
 
@@ -304,7 +304,7 @@ public class ClimateService extends Service {
             case DISABLED: return "自动已关闭";
             case AUTO_ON: return "空调 AUTO 模式中";
             case DEFROST_ON: return "除霜模式中";
-            case PARKED: return "P/R/N 档，不切换";
+            case PARKED: return "P/R 档，不切换";
             case GPS_LOST: return "GPS 无信号";
             case MIN_DWELL: return "刚切换过，等待稳定";
             case IN_HYSTERESIS: return "速度处于中间区间";
