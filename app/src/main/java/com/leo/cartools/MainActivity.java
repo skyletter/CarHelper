@@ -130,11 +130,15 @@ public class MainActivity extends Activity {
     }
 
     private void requestLocationIfNeeded() {
-        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        boolean needLoc = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED;
+        boolean needStore = checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (needLoc || needStore) {
             requestPermissions(new String[]{
                     android.Manifest.permission.ACCESS_FINE_LOCATION,
-                    android.Manifest.permission.ACCESS_COARSE_LOCATION
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE
             }, 1001);
         }
     }
@@ -143,6 +147,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == 1001) {
+            DiagLog.init(this);   // 存储权限刚授予时切换到 Download 目录
             refresh();
         }
     }
@@ -330,7 +335,8 @@ public class MainActivity extends Activity {
         }
         if (diagDesc != null) {
             String path = DiagLog.dir() == null ? "-" : DiagLog.dir().getAbsolutePath();
-            diagDesc.setText(DiagLog.summary() + "\n" + path);
+            String hint = DiagLog.isPublic() ? "" : "\n（授予存储权限后改写到 Download）";
+            diagDesc.setText(DiagLog.summary() + "\n" + path + hint);
         }
     }
 

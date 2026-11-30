@@ -40,8 +40,9 @@ public class BootReceiver extends BroadcastReceiver {
     private static void tryRootSetup() {
         new Thread(() -> {
             String[] cmds = {
-                "pm grant " + "com.leo.cartools" + " android.permission.ACCESS_FINE_LOCATION",
-                "dumpsys deviceidle whitelist +" + "com.leo.cartools",
+                "pm grant com.leo.cartools android.permission.ACCESS_FINE_LOCATION",
+                "pm grant com.leo.cartools android.permission.WRITE_EXTERNAL_STORAGE",
+                "dumpsys deviceidle whitelist +com.leo.cartools",
             };
             for (String c : cmds) {
                 runSu(c);

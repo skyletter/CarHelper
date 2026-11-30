@@ -1,6 +1,9 @@
 package com.leo.cartools;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Environment;
 import android.util.Log;
 
 import java.io.File;
@@ -14,7 +17,8 @@ import java.util.Locale;
 /**
  * 诊断日志：按天滚动写入应用外部私有目录，供事后 adb pull 分析。
  *
- * 目录：/sdcard/Android/data/com.leo.cartools/files/diag/
+ * 目录（优先）：/sdcard/Download/CarHelperLogs/  —— 文件管理器可直接访问
+ * 目录（无存储权限时退回）：/sdcard/Android/data/com.leo.cartools/files/diag/
  * 文件：diag-2026-11-30.log
  * 策略：追加写、每行 flush、保留最近 {@link #KEEP_DAYS} 天、总量超 {@link #MAX_TOTAL_BYTES} 删最旧。
  *
@@ -40,16 +44,38 @@ public final class DiagLog {
     private DiagLog() {
     }
 
-    /** 在 Service/Activity 启动时调用一次 */
+    /** 在 Service/Activity 启动时调用；权限变化后再次调用会切换目录 */
     public static void init(Context ctx) {
-        if (dir != null) return;
-        File base = ctx.getExternalFilesDir(null);
-        if (base == null) base = ctx.getFilesDir();
-        dir = new File(base, "diag");
+        File want = resolveDir(ctx);
+        synchronized (LOCK) {
+            if (dir != null && dir.equals(want)) return;
+            close();
+            dir = want;
+            curDay = null;
+        }
         if (!dir.exists() && !dir.mkdirs()) {
             Log.w(TAG, "mkdirs failed: " + dir);
         }
         cleanup();
+    }
+
+    /** 优先公共 Download（文件管理器可见），无权限时退回应用外部私有目录 */
+    private static File resolveDir(Context ctx) {
+        if (ctx.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED) {
+            File pub = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS), "CarHelperLogs");
+            if (pub.exists() || pub.mkdirs()) return pub;
+        }
+        File base = ctx.getExternalFilesDir(null);
+        if (base == null) base = ctx.getFilesDir();
+        return new File(base, "diag");
+    }
+
+    /** 当前是否已写到公共 Download 目录 */
+    public static boolean isPublic() {
+        File d = dir;
+        return d != null && d.getAbsolutePath().contains("Download");
     }
 
     public static void setEnabled(boolean on) {
