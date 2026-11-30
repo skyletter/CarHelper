@@ -323,10 +323,10 @@ public class MainActivity extends Activity {
 
         // 诊断日志
         if (btnDiagToggle != null) {
-            boolean on = climate != null && climate.isDiagEnabled();
-            btnDiagToggle.setText(on ? "记录中" : "已关闭");
-            btnDiagToggle.setBackground(roundRect(on ? OK : 0xFF262B36, 10));
-            btnDiagToggle.setTextColor(on ? Color.WHITE : SUB);
+            boolean diagOn = climate != null && climate.isDiagEnabled();
+            btnDiagToggle.setText(diagOn ? "记录中" : "已关闭");
+            btnDiagToggle.setBackground(roundRect(diagOn ? OK : 0xFF262B36, 10));
+            btnDiagToggle.setTextColor(diagOn ? Color.WHITE : SUB);
         }
         if (diagDesc != null) {
             String path = DiagLog.dir() == null ? "-" : DiagLog.dir().getAbsolutePath();
