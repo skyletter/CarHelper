@@ -59,6 +59,8 @@ public class MainActivity extends Activity {
     private TextView climateTitle;
     private TextView climateDesc;
     private Button btnClimateToggle;
+    private Button btnDiagToggle;
+    private TextView diagDesc;
     private EditText etThreshold;
     private EditText etConfirm;
     private EditText etHyst;
@@ -118,6 +120,7 @@ public class MainActivity extends Activity {
         }
 
         getWindow().setStatusBarColor(BG);
+        DiagLog.init(this);
         setContentView(buildUi());
 
         // 桥接是核心功能，进界面即确保在跑
@@ -316,6 +319,18 @@ public class MainActivity extends Activity {
             if (!want.equals(etHyst.getText().toString())) {
                 etHyst.setText(want);
             }
+        }
+
+        // 诊断日志
+        if (btnDiagToggle != null) {
+            boolean on = climate != null && climate.isDiagEnabled();
+            btnDiagToggle.setText(on ? "记录中" : "已关闭");
+            btnDiagToggle.setBackground(roundRect(on ? OK : 0xFF262B36, 10));
+            btnDiagToggle.setTextColor(on ? Color.WHITE : SUB);
+        }
+        if (diagDesc != null) {
+            String path = DiagLog.dir() == null ? "-" : DiagLog.dir().getAbsolutePath();
+            diagDesc.setText(DiagLog.summary() + "\n" + path);
         }
     }
 
@@ -682,6 +697,36 @@ public class MainActivity extends Activity {
         hyUnit.setTextColor(SUB);
         hyUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hyRow.addView(hyUnit);
+
+        // 卡片 4：诊断日志
+        LinearLayout card4 = card();
+        root.addView(card4);
+        ((LinearLayout.LayoutParams) card4.getLayoutParams()).topMargin = dp(14);
+
+        LinearLayout row4 = row();
+        card4.addView(row4);
+        TextView t4 = label("诊断日志");
+        row4.addView(t4);
+
+        btnDiagToggle = new Button(this);
+        btnDiagToggle.setAllCaps(false);
+        btnDiagToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        LinearLayout.LayoutParams dtog = new LinearLayout.LayoutParams(dp(96), dp(36));
+        dtog.leftMargin = dp(14);
+        btnDiagToggle.setLayoutParams(dtog);
+        btnDiagToggle.setOnClickListener(v -> {
+            if (climate == null) {
+                startClimate();
+                Toast.makeText(this, "服务启动中，请稍后", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            climate.setDiagEnabled(!climate.isDiagEnabled());
+            refresh();
+        });
+        row4.addView(btnDiagToggle);
+
+        diagDesc = desc();
+        card4.addView(diagDesc);
 
         // 按钮
         LinearLayout btns = new LinearLayout(this);
