@@ -41,7 +41,6 @@ public class BootReceiver extends BroadcastReceiver {
         new Thread(() -> {
             String[] cmds = {
                 "pm grant com.leo.cartools android.permission.ACCESS_FINE_LOCATION",
-                "pm grant com.leo.cartools android.permission.WRITE_EXTERNAL_STORAGE",
                 "dumpsys deviceidle whitelist +com.leo.cartools",
             };
             for (String c : cmds) {

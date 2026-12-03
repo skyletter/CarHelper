@@ -75,9 +75,6 @@ public class ClimateService extends Service {
     private volatile boolean hasPermission = false;
 
     private long lastWriteAt = 0L;
-    private long lastDiagAt = 0L;
-    private float lastDiagSpeed = -1f;
-    private String lastDiagReason = "";
 
     /** 供界面读取 */
     private volatile String lastReason = "";
@@ -124,12 +121,6 @@ public class ClimateService extends Service {
         core.setConfirmInMs(prefs().getLong(PREF_CONFIRM, ClimateCore.DEFAULT_CONFIRM_IN_MS));
         core.setConfirmOutMs(prefs().getLong(PREF_CONFIRM_OUT, ClimateCore.DEFAULT_CONFIRM_OUT_MS));
 
-        DiagLog.init(this);
-        DiagLog.setEnabled(prefs().getBoolean(PREF_DIAG, true));
-        DiagLog.event("CLIMATE_START enabled=" + core.isEnabled()
-                + " th=" + core.getThreshold() + " hy=" + core.getHysteresis()
-                + " in=" + core.getConfirmInMs() + " out=" + core.getConfirmOutMs());
-
         startForeground(2, buildNotification());
 
         // 乙：独立线程读属性，主线程不参与车机通信
@@ -156,7 +147,6 @@ public class ClimateService extends Service {
 
     @Override
     public void onDestroy() {
-        DiagLog.event("CLIMATE_STOP");
         handler.removeCallbacks(tick);
         if (propHandler != null) propHandler.removeCallbacks(poll);
         if (propThread != null) propThread.quitSafely();
@@ -180,21 +170,9 @@ public class ClimateService extends Service {
             @Override
             public void onLocationChanged(Location loc) {
                 if (loc == null) return;
-                long at = SystemClock.elapsedRealtime();
-                long gap = lastLocationAt == 0L ? 0L : at - lastLocationAt;
-                lastLocationAt = at;
+                lastLocationAt = SystemClock.elapsedRealtime();
                 gpsValid = true;
                 speedKmh = loc.hasSpeed() ? loc.getSpeed() * 3.6f : 0f;
-                int sats = 0;
-                try {
-                    if (loc.getExtras() != null) sats = loc.getExtras().getInt("satellites", 0);
-                } catch (Throwable ignored) {
-                }
-                DiagLog.raw("v=" + Math.round(speedKmh * 10) / 10f
-                        + " acc=" + Math.round(loc.getAccuracy() * 10) / 10f
-                        + " sats=" + sats
-                        + " gap=" + gap
-                        + " hasSpeed=" + (loc.hasSpeed() ? 1 : 0));
                 // 事件驱动：速度一到立刻判定，不等心跳
                 evaluate();
             }
@@ -307,35 +285,12 @@ public class ClimateService extends Service {
         ClimateCore.Decision d = core.update(now, speedKmh, gpsOk);
         lastReason = reasonText(d.reason);
 
-        // 诊断采样：速度变化 ≥0.5、判定结果变化、或 5 秒兜底时记录
-        boolean diagChanged = Math.abs(speedKmh - lastDiagSpeed) >= 0.5f
-                || d.shouldSwitch()
-                || !d.reason.name().equals(lastDiagReason);
-        if (diagChanged || now - lastDiagAt >= 5_000L) {
-            lastDiagAt = now;
-            lastDiagSpeed = speedKmh;
-            lastDiagReason = d.reason.name();
-            DiagLog.sample("v=" + Math.round(speedKmh * 10) / 10f
-                    + " gps=" + (gpsOk ? 1 : 0)
-                    + " reason=" + d.reason
-                    + " mode=" + (core.getMode() == ClimateCore.Mode.INSIDE ? "IN" : "OUT")
-                    + " req=" + (d.shouldSwitch()
-                        ? (d.mode == ClimateCore.Mode.INSIDE ? "IN" : "OUT") : "-")
-                    + " auto=" + (cachedAuto == null ? "?" : cachedAuto)
-                    + " defr=" + (cachedDefrost == null ? "?" : cachedDefrost)
-                    + " g=" + (cachedGear == null ? "?" : cachedGear)
-                    + " rc=" + (cachedRecirc == null ? "?" : cachedRecirc));
-        }
-
         if (d.shouldSwitch()) {
             // 车机约定：0=内循环 1=外循环（与 AAOS HVAC_RECIRC_ON 相反，实车确认）
             int target = d.mode == ClimateCore.Mode.INSIDE ? 0 : 1;
             boolean ok = CarProp.writeInt(PROP_RECIRC, AREA_CLIMATE, target);
             Log.i(TAG, "climate switch -> " + d.mode + " (" + d.reason + ") ok=" + ok
                     + " speed=" + Math.round(speedKmh));
-            DiagLog.event("SWITCH ->" + (d.mode == ClimateCore.Mode.INSIDE ? "IN" : "OUT")
-                    + " ok=" + ok + " speed=" + Math.round(speedKmh)
-                    + " reason=" + d.reason);
             if (ok) {
                 lastWriteAt = now;
                 lastSwitchAt = now;
@@ -379,16 +334,6 @@ public class ClimateService extends Service {
     public void setThreshold(int kmh) {
         core.setThreshold(kmh);
         prefs().edit().putInt(PREF_THRESHOLD, core.getThreshold()).apply();
-    }
-
-    public boolean isDiagEnabled() {
-        return DiagLog.isEnabled();
-    }
-
-    public void setDiagEnabled(boolean on) {
-        DiagLog.setEnabled(on);
-        prefs().edit().putBoolean(PREF_DIAG, on).apply();
-        DiagLog.event("DIAG_SET " + on);
     }
 
     public int getHysteresis() {
@@ -457,7 +402,6 @@ public class ClimateService extends Service {
     private static final String PREF_ENABLED = "climate_enabled";
     private static final String PREF_THRESHOLD = "climate_threshold";
     private static final String PREF_HYST = "climate_hysteresis";
-    private static final String PREF_DIAG = "diag_enabled";
     private static final String PREF_CONFIRM = "climate_confirm_in";
     private static final String PREF_CONFIRM_OUT = "climate_confirm_out";
 

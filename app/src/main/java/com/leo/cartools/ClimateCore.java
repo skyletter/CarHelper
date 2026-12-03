@@ -7,7 +7,7 @@ package com.leo.cartools;
  *
  * 规则：
  *   外循环 → 内循环：车速 ≤ 阈值−迟滞，持续「切内确认」（默认 0 秒 = 立即）
- *   内循环 → 外循环：车速 ≥ 阈值+迟滞，持续「切外确认」（默认 8 秒，过滤走走停停）
+ *   内循环 → 外循环：车速 ≥ 阈值+迟滞，持续「切外确认」（默认 3 秒，过滤走走停停）
  *   渐进式：越过边界再超 {@link #FAST_MARGIN}（如 ≥阈值+迟滞+5）→ 立即切换，不等确认
  *   两次切换之间至少间隔 {@link #MIN_DWELL_MS}
  *
@@ -41,7 +41,7 @@ public final class ClimateCore {
      * 两个方向独立：切内要快（防尾气），切外要稳（短路段/走走停停不来回切）。
      */
     public static final long DEFAULT_CONFIRM_IN_MS = 0L;
-    public static final long DEFAULT_CONFIRM_OUT_MS = 8_000L;
+    public static final long DEFAULT_CONFIRM_OUT_MS = 3_000L;
     public static final long MIN_CONFIRM_MS = 0L;
     public static final long MAX_CONFIRM_MS = 20_000L;
     /** 渐进式切换的额外裕度：越过迟滞边界再超出这么多，立即切换不等确认 */

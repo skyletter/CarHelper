@@ -59,8 +59,6 @@ public class MainActivity extends Activity {
     private TextView climateTitle;
     private TextView climateDesc;
     private Button btnClimateToggle;
-    private Button btnDiagToggle;
-    private TextView diagDesc;
     private EditText etThreshold;
     private EditText etConfirmIn;
     private EditText etConfirmOut;
@@ -121,7 +119,6 @@ public class MainActivity extends Activity {
         }
 
         getWindow().setStatusBarColor(BG);
-        DiagLog.init(this);
         setContentView(buildUi());
 
         // 桥接是核心功能，进界面即确保在跑
@@ -131,15 +128,11 @@ public class MainActivity extends Activity {
     }
 
     private void requestLocationIfNeeded() {
-        boolean needLoc = checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                != android.content.pm.PackageManager.PERMISSION_GRANTED;
-        boolean needStore = checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                != android.content.pm.PackageManager.PERMISSION_GRANTED;
-        if (needLoc || needStore) {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{
                     android.Manifest.permission.ACCESS_FINE_LOCATION,
-                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION
             }, 1001);
         }
     }
@@ -148,7 +141,6 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == 1001) {
-            DiagLog.init(this);   // 存储权限刚授予时切换到 Download 目录
             refresh();
         }
     }
@@ -332,19 +324,6 @@ public class MainActivity extends Activity {
             if (!want.equals(etHyst.getText().toString())) {
                 etHyst.setText(want);
             }
-        }
-
-        // 诊断日志
-        if (btnDiagToggle != null) {
-            boolean diagOn = climate != null && climate.isDiagEnabled();
-            btnDiagToggle.setText(diagOn ? "记录中" : "已关闭");
-            btnDiagToggle.setBackground(roundRect(diagOn ? OK : 0xFF262B36, 10));
-            btnDiagToggle.setTextColor(diagOn ? Color.WHITE : SUB);
-        }
-        if (diagDesc != null) {
-            String path = DiagLog.dir() == null ? "-" : DiagLog.dir().getAbsolutePath();
-            String hint = DiagLog.isPublic() ? "" : "\n（授予存储权限后改写到 Download）";
-            diagDesc.setText(DiagLog.summary() + "\n" + path + hint);
         }
     }
 
@@ -709,7 +688,7 @@ public class MainActivity extends Activity {
         coRow.addView(etConfirmOut);
 
         TextView coUnit = new TextView(this);
-        coUnit.setText("秒（默认 8，限 0~20）");
+        coUnit.setText("秒（默认 3，限 0~20）");
         coUnit.setTextColor(SUB);
         coUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         coRow.addView(coUnit);
@@ -756,36 +735,6 @@ public class MainActivity extends Activity {
         hyUnit.setTextColor(SUB);
         hyUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         hyRow.addView(hyUnit);
-
-        // 卡片 4：诊断日志
-        LinearLayout card4 = card();
-        root.addView(card4);
-        ((LinearLayout.LayoutParams) card4.getLayoutParams()).topMargin = dp(14);
-
-        LinearLayout row4 = row();
-        card4.addView(row4);
-        TextView t4 = label("诊断日志");
-        row4.addView(t4);
-
-        btnDiagToggle = new Button(this);
-        btnDiagToggle.setAllCaps(false);
-        btnDiagToggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        LinearLayout.LayoutParams dtog = new LinearLayout.LayoutParams(dp(96), dp(36));
-        dtog.leftMargin = dp(14);
-        btnDiagToggle.setLayoutParams(dtog);
-        btnDiagToggle.setOnClickListener(v -> {
-            if (climate == null) {
-                startClimate();
-                Toast.makeText(this, "服务启动中，请稍后", Toast.LENGTH_SHORT).show();
-                return;
-            }
-            climate.setDiagEnabled(!climate.isDiagEnabled());
-            refresh();
-        });
-        row4.addView(btnDiagToggle);
-
-        diagDesc = desc();
-        card4.addView(diagDesc);
 
         // 按钮
         LinearLayout btns = new LinearLayout(this);

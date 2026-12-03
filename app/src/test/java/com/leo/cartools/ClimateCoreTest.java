@@ -13,7 +13,7 @@ import org.junit.Test;
  *   速度越过裕度线（阈值±带宽±5）→ 立即切换
  *   速度落在边缘区（越界但未达裕度线）→ 需持续确认：
  *     · 切内用「切内确认」（默认 0 = 立即，防尾气优先）
- *     · 切外用「切外确认」（默认 8 秒，过滤走走停停）
+ *     · 切外用「切外确认」（默认 3 秒，过滤走走停停）
  */
 public class ClimateCoreTest {
 
@@ -87,14 +87,14 @@ public class ClimateCoreTest {
     }
 
     @Test
-    public void edgeZoneOutsideWaitsDefaultEightSeconds() {
+    public void edgeZoneOutsideWaitsDefaultThreeSeconds() {
         ClimateCore c = enabled();
         c.seedMode(ClimateCore.Mode.INSIDE);
-        // 32 落在边缘区 30~35，切外确认默认 8 秒
-        for (int i = 0; i < 8; i++) {
+        // 32 落在边缘区 30~35，切外确认默认 3 秒
+        for (int i = 0; i < 3; i++) {
             assertFalse("i=" + i, c.update(T0 + i * 1000L, 32f, true).shouldSwitch());
         }
-        ClimateCore.Decision d = c.update(T0 + 8_000L, 32f, true);
+        ClimateCore.Decision d = c.update(T0 + 3_000L, 32f, true);
         assertTrue(d.shouldSwitch());
         assertEquals(ClimateCore.Mode.OUTSIDE, d.mode);
     }
@@ -103,11 +103,12 @@ public class ClimateCoreTest {
     public void shortBurstOutsideDoesNotSwitch() {
         ClimateCore c = enabled();
         c.seedMode(ClimateCore.Mode.INSIDE);
-        // 32 持续 5 秒后回落到迟滞区，计时清零
-        assertFalse(feed(c, T0, 5, 32f).shouldSwitch());
-        assertFalse(c.update(T0 + 6_000L, 25f, true).shouldSwitch());
-        // 再持续 5 秒（累计不够 8 秒连续），仍不切
-        assertFalse(feed(c, T0 + 7_000L, 5, 32f).shouldSwitch());
+        c.setConfirmOutMs(6_000L);          // 用长确认窗模拟"短促越界"
+        // 32 持续 2 秒后回落到迟滞区，计时清零
+        assertFalse(feed(c, T0, 2, 32f).shouldSwitch());
+        assertFalse(c.update(T0 + 3_000L, 25f, true).shouldSwitch());
+        // 再持续 2 秒（累计不够 6 秒连续），仍不切
+        assertFalse(feed(c, T0 + 4_000L, 2, 32f).shouldSwitch());
         assertEquals(ClimateCore.Mode.INSIDE, c.getMode());
     }
 
@@ -123,13 +124,13 @@ public class ClimateCoreTest {
 
     @Test
     public void confirmInAndOutAreIndependent() {
-        ClimateCore c = enabled();          // 切内 0 / 切外 8 秒
+        ClimateCore c = enabled();          // 切内 0 / 切外 3 秒
         assertEquals(0L, c.getConfirmInMs());
-        assertEquals(8_000L, c.getConfirmOutMs());
+        assertEquals(3_000L, c.getConfirmOutMs());
 
         c.setConfirmInMs(5_000L);           // 只改切内
         assertEquals(5_000L, c.getConfirmInMs());
-        assertEquals(8_000L, c.getConfirmOutMs());
+        assertEquals(3_000L, c.getConfirmOutMs());
     }
 
     // ---------- 迟滞 / 驻留 ----------
