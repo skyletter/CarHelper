@@ -62,7 +62,8 @@ public class MainActivity extends Activity {
     private Button btnDiagToggle;
     private TextView diagDesc;
     private EditText etThreshold;
-    private EditText etConfirm;
+    private EditText etConfirmIn;
+    private EditText etConfirmOut;
     private EditText etHyst;
 
     private final ServiceConnection climateConn = new ServiceConnection() {
@@ -194,7 +195,8 @@ public class MainActivity extends Activity {
         // 兜底保存：按 Home、切后台等离开路径不一定触发焦点丢失，
         // 在暂停时把两个输入框的当前值落盘，防止刷新逻辑用默认值覆盖
         applyThreshold();
-        applyConfirm();
+        applyConfirmIn();
+        applyConfirmOut();
         applyHysteresis();
         super.onPause();
     }
@@ -312,10 +314,16 @@ public class MainActivity extends Activity {
             }
         }
 
-        if (etConfirm != null && climate != null && !etConfirm.hasFocus()) {
-            String want = String.valueOf(climate.getConfirmMs() / 1000L);
-            if (!want.equals(etConfirm.getText().toString())) {
-                etConfirm.setText(want);
+        if (etConfirmIn != null && climate != null && !etConfirmIn.hasFocus()) {
+            String want = String.valueOf(climate.getConfirmInMs() / 1000L);
+            if (!want.equals(etConfirmIn.getText().toString())) {
+                etConfirmIn.setText(want);
+            }
+        }
+        if (etConfirmOut != null && climate != null && !etConfirmOut.hasFocus()) {
+            String want = String.valueOf(climate.getConfirmOutMs() / 1000L);
+            if (!want.equals(etConfirmOut.getText().toString())) {
+                etConfirmOut.setText(want);
             }
         }
 
@@ -364,28 +372,53 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void applyConfirm() {
-        if (climate == null || etConfirm == null) {
+    private void applyConfirmIn() {
+        if (climate == null || etConfirmIn == null) {
             return;
         }
-        String s = etConfirm.getText().toString().trim();
+        String s = etConfirmIn.getText().toString().trim();
         if (s.isEmpty()) {
-            etConfirm.setText(String.valueOf(climate.getConfirmMs() / 1000L));
+            etConfirmIn.setText(String.valueOf(climate.getConfirmInMs() / 1000L));
             return;
         }
         try {
             int sec = Integer.parseInt(s);
-            climate.setConfirmMs(sec * 1000L);
-            long clamped = climate.getConfirmMs();
-            etConfirm.setText(String.valueOf(clamped / 1000L));
+            climate.setConfirmInMs(sec * 1000L);
+            long clamped = climate.getConfirmInMs();
+            etConfirmIn.setText(String.valueOf(clamped / 1000L));
             if (sec * 1000L != clamped) {
                 Toast.makeText(this,
-                        "确认时长限定在 " + ClimateCore.MIN_CONFIRM_MS / 1000 + "~"
-                                + ClimateCore.MAX_CONFIRM_MS / 1000 + " 秒之间，已设为 "
-                                + clamped / 1000L + " 秒", Toast.LENGTH_SHORT).show();
+                        "切内确认限定在 " + ClimateCore.MIN_CONFIRM_MS / 1000 + "~"
+                                + ClimateCore.MAX_CONFIRM_MS / 1000 + " 秒，已设为 "
+                                + clamped / 1000L, Toast.LENGTH_SHORT).show();
             }
         } catch (Throwable t) {
-            etConfirm.setText(String.valueOf(climate.getConfirmMs() / 1000L));
+            etConfirmIn.setText(String.valueOf(climate.getConfirmInMs() / 1000L));
+        }
+    }
+
+    private void applyConfirmOut() {
+        if (climate == null || etConfirmOut == null) {
+            return;
+        }
+        String s = etConfirmOut.getText().toString().trim();
+        if (s.isEmpty()) {
+            etConfirmOut.setText(String.valueOf(climate.getConfirmOutMs() / 1000L));
+            return;
+        }
+        try {
+            int sec = Integer.parseInt(s);
+            climate.setConfirmOutMs(sec * 1000L);
+            long clamped = climate.getConfirmOutMs();
+            etConfirmOut.setText(String.valueOf(clamped / 1000L));
+            if (sec * 1000L != clamped) {
+                Toast.makeText(this,
+                        "切外确认限定在 " + ClimateCore.MIN_CONFIRM_MS / 1000 + "~"
+                                + ClimateCore.MAX_CONFIRM_MS / 1000 + " 秒，已设为 "
+                                + clamped / 1000L, Toast.LENGTH_SHORT).show();
+            }
+        } catch (Throwable t) {
+            etConfirmOut.setText(String.valueOf(climate.getConfirmOutMs() / 1000L));
         }
     }
 
@@ -617,49 +650,69 @@ public class MainActivity extends Activity {
         });
         thrRow.addView(btnClimateToggle);
 
-        // 确认时长行
-        LinearLayout cfRow = row();
-        LinearLayout.LayoutParams cflp = new LinearLayout.LayoutParams(
+        // 切内确认行（短：停车立刻切内，防尾气）
+        LinearLayout ciRow = row();
+        LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        cflp.topMargin = dp(12);
-        cflp.leftMargin = dp(18);
-        cfRow.setLayoutParams(cflp);
-        card3.addView(cfRow);
+        cilp.topMargin = dp(12);
+        cilp.leftMargin = dp(18);
+        ciRow.setLayoutParams(cilp);
+        card3.addView(ciRow);
 
-        TextView cfLabel = new TextView(this);
-        cfLabel.setText("确认时长");
-        cfLabel.setTextColor(SUB);
-        cfLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        cfRow.addView(cfLabel);
+        TextView ciLabel = new TextView(this);
+        ciLabel.setText("切内确认");
+        ciLabel.setTextColor(SUB);
+        ciLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        ciRow.addView(ciLabel);
 
-        etConfirm = new EditText(this);
-        etConfirm.setInputType(InputType.TYPE_CLASS_NUMBER);
-        etConfirm.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        etConfirm.setTextColor(TEXT);
-        etConfirm.setGravity(Gravity.CENTER);
-        etConfirm.setSingleLine(true);
-        LinearLayout.LayoutParams celp = new LinearLayout.LayoutParams(dp(64), dp(38));
-        celp.leftMargin = dp(10);
-        celp.rightMargin = dp(6);
-        etConfirm.setLayoutParams(celp);
-        etConfirm.setBackground(roundRect(0xFF262B36, 8));
-        etConfirm.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        // 输入法回车立即保存（焦点丢失在回车时不触发，v3.8 修复）
-        etConfirm.setOnEditorActionListener((v, actionId, event) -> {
-            applyConfirm();
-            etConfirm.clearFocus();
+        etConfirmIn = editNum();
+        etConfirmIn.setOnEditorActionListener((v, actionId, event) -> {
+            applyConfirmIn();
+            etConfirmIn.clearFocus();
             return true;
         });
-        etConfirm.setOnFocusChangeListener((v, hasFocus) -> {
-            if (!hasFocus) applyConfirm();
+        etConfirmIn.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) applyConfirmIn();
         });
-        cfRow.addView(etConfirm);
+        ciRow.addView(etConfirmIn);
 
-        TextView cfUnit = new TextView(this);
-        cfUnit.setText("秒（默认 3，限 0~10，0=关闭确认）");
-        cfUnit.setTextColor(SUB);
-        cfUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        cfRow.addView(cfUnit);
+        TextView ciUnit = new TextView(this);
+        ciUnit.setText("秒（默认 0，限 0~20）");
+        ciUnit.setTextColor(SUB);
+        ciUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        ciRow.addView(ciUnit);
+
+        // 切外确认行（长：过滤走走停停）
+        LinearLayout coRow = row();
+        LinearLayout.LayoutParams colp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        colp.topMargin = dp(12);
+        colp.leftMargin = dp(18);
+        coRow.setLayoutParams(colp);
+        card3.addView(coRow);
+
+        TextView coLabel = new TextView(this);
+        coLabel.setText("切外确认");
+        coLabel.setTextColor(SUB);
+        coLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        coRow.addView(coLabel);
+
+        etConfirmOut = editNum();
+        etConfirmOut.setOnEditorActionListener((v, actionId, event) -> {
+            applyConfirmOut();
+            etConfirmOut.clearFocus();
+            return true;
+        });
+        etConfirmOut.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) applyConfirmOut();
+        });
+        coRow.addView(etConfirmOut);
+
+        TextView coUnit = new TextView(this);
+        coUnit.setText("秒（默认 8，限 0~20）");
+        coUnit.setTextColor(SUB);
+        coUnit.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        coRow.addView(coUnit);
 
         // 迟滞带宽行：切外 = 阈值+带宽，切内 = 阈值−带宽
         LinearLayout hyRow = row();
@@ -780,6 +833,23 @@ public class MainActivity extends Activity {
         root.addView(foot);
 
         return scroll;
+    }
+
+    /** 数字输入框（回车即存 + 失焦存，见调用处的 apply 方法） */
+    private EditText editNum() {
+        EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_NUMBER);
+        e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        e.setTextColor(TEXT);
+        e.setGravity(Gravity.CENTER);
+        e.setSingleLine(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(38));
+        lp.leftMargin = dp(10);
+        lp.rightMargin = dp(6);
+        e.setLayoutParams(lp);
+        e.setBackground(roundRect(0xFF262B36, 8));
+        e.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        return e;
     }
 
     private LinearLayout card() {

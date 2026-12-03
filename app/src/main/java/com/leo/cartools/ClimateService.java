@@ -121,13 +121,14 @@ public class ClimateService extends Service {
         core.setEnabled(prefs().getBoolean(PREF_ENABLED, false));
         core.setThreshold(prefs().getInt(PREF_THRESHOLD, ClimateCore.DEFAULT_THRESHOLD));
         core.setHysteresis(prefs().getInt(PREF_HYST, ClimateCore.DEFAULT_HYSTERESIS));
-        core.setConfirmMs(prefs().getLong(PREF_CONFIRM, ClimateCore.DEFAULT_CONFIRM_MS));
+        core.setConfirmInMs(prefs().getLong(PREF_CONFIRM, ClimateCore.DEFAULT_CONFIRM_IN_MS));
+        core.setConfirmOutMs(prefs().getLong(PREF_CONFIRM_OUT, ClimateCore.DEFAULT_CONFIRM_OUT_MS));
 
         DiagLog.init(this);
         DiagLog.setEnabled(prefs().getBoolean(PREF_DIAG, true));
         DiagLog.event("CLIMATE_START enabled=" + core.isEnabled()
                 + " th=" + core.getThreshold() + " hy=" + core.getHysteresis()
-                + " cf=" + core.getConfirmMs());
+                + " in=" + core.getConfirmInMs() + " out=" + core.getConfirmOutMs());
 
         startForeground(2, buildNotification());
 
@@ -399,13 +400,22 @@ public class ClimateService extends Service {
         prefs().edit().putInt(PREF_HYST, core.getHysteresis()).apply();
     }
 
-    public long getConfirmMs() {
-        return core.getConfirmMs();
+    public long getConfirmInMs() {
+        return core.getConfirmInMs();
     }
 
-    public void setConfirmMs(long ms) {
-        core.setConfirmMs(ms);
-        prefs().edit().putLong(PREF_CONFIRM, core.getConfirmMs()).apply();
+    public long getConfirmOutMs() {
+        return core.getConfirmOutMs();
+    }
+
+    public void setConfirmInMs(long ms) {
+        core.setConfirmInMs(ms);
+        prefs().edit().putLong(PREF_CONFIRM, core.getConfirmInMs()).apply();
+    }
+
+    public void setConfirmOutMs(long ms) {
+        core.setConfirmOutMs(ms);
+        prefs().edit().putLong(PREF_CONFIRM_OUT, core.getConfirmOutMs()).apply();
     }
 
     public ClimateCore.Mode getMode() {
@@ -448,7 +458,8 @@ public class ClimateService extends Service {
     private static final String PREF_THRESHOLD = "climate_threshold";
     private static final String PREF_HYST = "climate_hysteresis";
     private static final String PREF_DIAG = "diag_enabled";
-    private static final String PREF_CONFIRM = "climate_confirm";
+    private static final String PREF_CONFIRM = "climate_confirm_in";
+    private static final String PREF_CONFIRM_OUT = "climate_confirm_out";
 
     private Notification buildNotification() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);

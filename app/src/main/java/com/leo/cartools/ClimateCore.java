@@ -6,8 +6,8 @@ package com.leo.cartools;
  * 纯 Java 实现，不依赖 Android，便于在 JVM 上做单元测试。
  *
  * 规则：
- *   外循环 → 内循环：车速 ≤ 阈值−迟滞，持续确认时长（默认 3 秒，可设 0 关闭）
- *   内循环 → 外循环：车速 ≥ 阈值+迟滞，持续确认时长
+ *   外循环 → 内循环：车速 ≤ 阈值−迟滞，持续「切内确认」（默认 0 秒 = 立即）
+ *   内循环 → 外循环：车速 ≥ 阈值+迟滞，持续「切外确认」（默认 8 秒，过滤走走停停）
  *   渐进式：越过边界再超 {@link #FAST_MARGIN}（如 ≥阈值+迟滞+5）→ 立即切换，不等确认
  *   两次切换之间至少间隔 {@link #MIN_DWELL_MS}
  *
@@ -36,10 +36,14 @@ public final class ClimateCore {
     public static final int MIN_HYSTERESIS = 1;
     public static final int MAX_HYSTERESIS = 15;
 
-    /** 确认时长的默认值与可调范围（毫秒），0 表示关闭确认（越过即切） */
-    public static final long DEFAULT_CONFIRM_MS = 3_000L;
+    /**
+     * 确认时长（毫秒），0 表示越过即切。
+     * 两个方向独立：切内要快（防尾气），切外要稳（短路段/走走停停不来回切）。
+     */
+    public static final long DEFAULT_CONFIRM_IN_MS = 0L;
+    public static final long DEFAULT_CONFIRM_OUT_MS = 8_000L;
     public static final long MIN_CONFIRM_MS = 0L;
-    public static final long MAX_CONFIRM_MS = 10_000L;
+    public static final long MAX_CONFIRM_MS = 20_000L;
     /** 渐进式切换的额外裕度：越过迟滞边界再超出这么多，立即切换不等确认 */
     public static final int FAST_MARGIN = 5;
     /** 两次切换的最小间隔（防抖） */
@@ -109,7 +113,8 @@ public final class ClimateCore {
     private int threshold = DEFAULT_THRESHOLD;
     private int hysteresis = DEFAULT_HYSTERESIS;
     /** 速度条件需持续的时间，两个方向统一 */
-    private long confirmMs = DEFAULT_CONFIRM_MS;
+    private long confirmInMs = DEFAULT_CONFIRM_IN_MS;
+    private long confirmOutMs = DEFAULT_CONFIRM_OUT_MS;
 
     private boolean autoOn = false;
     private boolean defrostOn = false;
@@ -155,15 +160,26 @@ public final class ClimateCore {
         return hysteresis;
     }
 
-    /** 确认时长（毫秒），限制在 MIN_CONFIRM_MS ~ MAX_CONFIRM_MS */
-    public void setConfirmMs(long ms) {
+    /** 切内确认时长（毫秒），限制在 MIN_CONFIRM_MS ~ MAX_CONFIRM_MS */
+    public void setConfirmInMs(long ms) {
         if (ms < MIN_CONFIRM_MS) ms = MIN_CONFIRM_MS;
         if (ms > MAX_CONFIRM_MS) ms = MAX_CONFIRM_MS;
-        this.confirmMs = ms;
+        this.confirmInMs = ms;
     }
 
-    public long getConfirmMs() {
-        return confirmMs;
+    public long getConfirmInMs() {
+        return confirmInMs;
+    }
+
+    /** 切外确认时长（毫秒） */
+    public void setConfirmOutMs(long ms) {
+        if (ms < MIN_CONFIRM_MS) ms = MIN_CONFIRM_MS;
+        if (ms > MAX_CONFIRM_MS) ms = MAX_CONFIRM_MS;
+        this.confirmOutMs = ms;
+    }
+
+    public long getConfirmOutMs() {
+        return confirmOutMs;
     }
 
     public Mode getMode() {
@@ -246,9 +262,9 @@ public final class ClimateCore {
                 resetCondition();
                 return hold(speedKmh < hi ? Reason.IN_HYSTERESIS : Reason.ALREADY);
             }
-            // 边缘区：confirmMs=0 时越过即切，否则需持续确认
-            if (confirmMs <= 0
-                    || (startCondition(Reason.STOPPED, now) && (now - conditionSince) >= confirmMs)) {
+            // 边缘区：切内确认（通常很短，防尾气优先）
+            if (confirmInMs <= 0
+                    || (startCondition(Reason.STOPPED, now) && (now - conditionSince) >= confirmInMs)) {
                 return doSwitch(Mode.INSIDE, Reason.STOPPED, now);
             }
             return hold(Reason.PENDING);
@@ -262,8 +278,9 @@ public final class ClimateCore {
                 resetCondition();
                 return hold(speedKmh > lo ? Reason.IN_HYSTERESIS : Reason.ALREADY);
             }
-            if (confirmMs <= 0
-                    || (startCondition(Reason.MOVING, now) && (now - conditionSince) >= confirmMs)) {
+            // 边缘区：切外确认（较长，过滤走走停停）
+            if (confirmOutMs <= 0
+                    || (startCondition(Reason.MOVING, now) && (now - conditionSince) >= confirmOutMs)) {
                 return doSwitch(Mode.OUTSIDE, Reason.MOVING, now);
             }
             return hold(Reason.PENDING);
